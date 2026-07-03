@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Particle Playground</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #0a0a12;
+    height: 100%;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  canvas {
+    display: block;
+    cursor: crosshair;
+  }
+  #panel {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    background: rgba(20, 20, 30, 0.72);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px;
+    padding: 14px 16px;
+    color: #e8e8f0;
+    font-size: 13px;
+    user-select: none;
+    width: 220px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  }
+  #panel h1 {
+    font-size: 14px;
+    margin: 0 0 10px 0;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    color: #fff;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .row label {
+    flex: 1;
+    opacity: 0.85;
+  }
+  .row input[type="range"] {
+    flex: 1;
+    accent-color: #7c8cff;
+  }
+  .row span {
+    width: 32px;
+    text-align: right;
+    opacity: 0.6;
+    font-variant-numeric: tabular-nums;
+  }
+  .swatches {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 2px solid transparent;
+    transition: transform 0.15s ease;
+  }
+  .swatch:hover { transform: scale(1.12); }
+  .swatch.active { border-color: #fff; }
+  #hint {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: rgba(255,255,255,0.35);
+    font-size: 12px;
+    user-select: none;
+    text-align: center;
+  }
+  button#clearBtn {
+    margin-top: 4px;
+    width: 100%;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: #e8e8f0;
+    border-radius: 8px;
+    padding: 6px 0;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  button#clearBtn:hover {
+    background: rgba(255,255,255,0.16);
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="panel">
+  <h1>✨ Particle Playground</h1>
+  <div class="row">
+    <label for="gravity">Gravity</label>
+    <input type="range" id="gravity" min="-0.3" max="0.6" step="0.01" value="0.15">
+    <span id="gravityVal">0.15</span>
+  </div>
+  <div class="row">
+    <label for="trail">Trail</label>
+    <input type="range" id="trail" min="0.02" max="0.6" step="0.01" value="0.12">
+    <span id="trailVal">0.12</span>
+  </div>
+  <div class="row">
+    <label for="burst">Burst size</label>
+    <input type="range" id="burst" min="1" max="60" step="1" value="18">
+    <span id="burstVal">18</span>
+  </div>
+  <div class="swatches" id="swatches"></div>
+  <button id="clearBtn">Clear</button>
+</div>
+
+<div id="hint">move your mouse · click to burst · drag to paint</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  let W, H;
+  function resize() {
+    W = canvas.width = window.innerWidth;
+    H = canvas.height = window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+  window.addEventListener('load', resize);
+  setTimeout(resize, 50);
+
+  const palettes = [
+    ['#ff6b6b', '#ffd93d', '#6bcB77', '#4d96ff', '#a06bff'],
+    ['#ff9ff3', '#feca57', '#ff6b6b', '#48dbfb', '#1dd1a1'],
+    ['#f6f5f3', '#c9c9c9', '#8a8a8a', '#5a5a5a', '#2c2c2c'],
+    ['#00f5d4', '#00bbf9', '#9b5de5', '#f15bb5', '#fee440'],
+  ];
+  let activePalette = 0;
+
+  const swatchesEl = document.getElementById('swatches');
+  palettes.forEach((p, i) => {
+    const sw = document.createElement('div');
+    sw.className = 'swatch' + (i === 0 ? ' active' : '');
+    sw.style.background = `linear-gradient(135deg, ${p[0]}, ${p[2]}, ${p[4]})`;
+    sw.addEventListener('click', () => {
+      activePalette = i;
+      document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+      sw.classList.add('active');
+    });
+    swatchesEl.appendChild(sw);
+  });
+
+  const gravityInput = document.getElementById('gravity');
+  const trailInput = document.getElementById('trail');
+  const burstInput = document.getElementById('burst');
+  const gravityVal = document.getElementById('gravityVal');
+  const trailVal = document.getElementById('trailVal');
+  const burstVal = document.getElementById('burstVal');
+
+  let gravity = parseFloat(gravityInput.value);
+  let trailAlpha = parseFloat(trailInput.value);
+  let burstSize = parseInt(burstInput.value, 10);
+
+  gravityInput.addEventListener('input', () => {
+    gravity = parseFloat(gravityInput.value);
+    gravityVal.textContent = gravity.toFixed(2);
+  });
+  trailInput.addEventListener('input', () => {
+    trailAlpha = parseFloat(trailInput.value);
+    trailVal.textContent = trailAlpha.toFixed(2);
+  });
+  burstInput.addEventListener('input', () => {
+    burstSize = parseInt(burstInput.value, 10);
+    burstVal.textContent = burstSize;
+  });
+  document.getElementById('clearBtn').addEventListener('click', () => {
+    ctx.clearRect(0, 0, W, H);
+    particles.length = 0;
+  });
+
+  class Particle {
+    constructor(x, y, opts = {}) {
+      this.x = x;
+      this.y = y;
+      const angle = opts.angle ?? Math.random() * Math.PI * 2;
+      const speed = opts.speed ?? (Math.random() * 4 + 1);
+      this.vx = Math.cos(angle) * speed;
+      this.vy = Math.sin(angle) * speed;
+      this.life = 1;
+      this.decay = 0.006 + Math.random() * 0.014;
+      this.radius = 1.5 + Math.random() * 3;
+      const palette = palettes[activePalette];
+      this.color = palette[(Math.random() * palette.length) | 0];
+      this.spin = (Math.random() - 0.5) * 0.02;
+    }
+    update() {
+      this.vy += gravity * 0.2;
+      this.vx *= 0.995;
+      this.vy *= 0.995;
+      this.x += this.vx;
+      this.y += this.vy;
+      this.life -= this.decay;
+
+      if (this.x < 0 || this.x > W) this.vx *= -0.6;
+      if (this.y > H) {
+        this.y = H;
+        this.vy *= -0.4;
+      }
+    }
+    draw() {
+      ctx.globalAlpha = Math.max(this.life, 0);
+      ctx.fillStyle = this.color;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const particles = [];
+  const MAX_PARTICLES = 2200;
+
+  function spawn(x, y, count) {
+    for (let i = 0; i < count; i++) {
+      particles.push(new Particle(x, y));
+      if (particles.length > MAX_PARTICLES) particles.shift();
+    }
+  }
+
+  let isDown = false;
+  let last = null;
+
+  function pointerPos(e) {
+    if (e.touches && e.touches[0]) {
+      return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }
+    return { x: e.clientX, y: e.clientY };
+  }
+
+  canvas.addEventListener('mousemove', (e) => {
+    const { x, y } = pointerPos(e);
+    spawn(x, y, isDown ? 3 : 1);
+    last = { x, y };
+  });
+  canvas.addEventListener('mousedown', (e) => {
+    isDown = true;
+    const { x, y } = pointerPos(e);
+    spawn(x, y, burstSize);
+  });
+  window.addEventListener('mouseup', () => (isDown = false));
+
+  canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    isDown = true;
+    const { x, y } = pointerPos(e);
+    spawn(x, y, burstSize);
+  }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const { x, y } = pointerPos(e);
+    spawn(x, y, 3);
+  }, { passive: false });
+  canvas.addEventListener('touchend', () => (isDown = false));
+
+  function loop() {
+    ctx.globalAlpha = trailAlpha;
+    ctx.fillStyle = '#0a0a12';
+    ctx.fillRect(0, 0, W, H);
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.update();
+      p.draw();
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+    ctx.globalAlpha = 1;
+
+    requestAnimationFrame(loop);
+  }
+  loop();
+
+  // gentle ambient drift so it's not static when idle
+  setInterval(() => {
+    if (particles.length < 40) {
+      spawn(W / 2 + (Math.random() - 0.5) * 200, H / 2 + (Math.random() - 0.5) * 200, 4);
+    }
+  }, 900);
+})();
+</script>
+</body>
+</html>
